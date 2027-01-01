@@ -59,4 +59,4 @@ function adding() {
     addBox.close(); await Sync.run(); if (Sync.ok()) toast(`${n === 1 ? 'Photo' : n + ' photos'} saved in your Google Drive`) };
 }
 addEventListener('beforeunload', e => { if (signedIn && Sync.busy()) e.preventDefault() });
-start();
+start(); Sync.webReturn();

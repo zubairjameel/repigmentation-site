@@ -92,12 +92,19 @@ const Sync = (() => {
     let t; try { t = (await cap().Plugins.DriveAuth.token({ interactive: true })).token } catch (e) { console.warn(e); return toast(e.code === 'CLOSED' ? 'Google sign-in was cancelled' : 'Google sign-in did not finish. Please try again.') }
     keep(t, 3000); await signedIn();
   }
-  function webSignIn() { // Google's own window. The key lasts about an hour and is only kept in memory
-    const g = window.google?.accounts?.oauth2; if (!g) return toast('Google sign-in could not load. Check your internet and open the page again.');
-    g.initTokenClient({ client_id: clientId(), scope: SCOPE, error_callback: () => toast('Google sign-in was cancelled'), callback: r => {
-      if (r.error) return toast('Google sign-in was cancelled');
-      if (!g.hasGrantedAllScopes(r, ...SCOPES)) return toast('Please sign in again and tick both boxes.');
-      keep(r.access_token, +r.expires_in); signedIn().catch(e => { console.warn(e); toast('Sign-in did not finish. Please try again.') }) } }).requestAccessToken();
+  const here = () => location.origin + location.pathname;
+  function webSignIn() { // the page goes to Google and comes back: no extra window, because many browsers block those
+    const state = b64url(crypto.getRandomValues(new Uint8Array(32))); sessionStorage.setItem('rp.state', state);
+    location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + form({ client_id: clientId(), redirect_uri: here(), response_type: 'token', scope: SCOPE, state, prompt: 'select_account' }));
+  }
+  /* back from Google. The key lasts about an hour and stays in the memory of the page, so it is taken out of the address at once */
+  async function webReturn() {
+    const q = new URLSearchParams(location.hash.slice(1)), state = sessionStorage.getItem('rp.state'); if (!q.get('state')) return false;
+    sessionStorage.removeItem('rp.state'); history.replaceState(null, '', here());
+    if (!state || q.get('state') !== state || !q.get('access_token')) { toast(q.get('error') === 'access_denied' ? 'Google sign-in was cancelled' : 'Google sign-in did not finish. Please try again.'); return false }
+    if (!SCOPES.every(x => (q.get('scope') || '').split(' ').includes(x))) { toast('Please sign in again and tick both boxes.'); return false }
+    keep(q.get('access_token'), +q.get('expires_in') || 3000);
+    try { await signedIn(); return true } catch (e) { console.warn(e); token = null; toast('Sign-in did not finish. Please try again.'); return false }
   }
   async function returned(url) {
     if (platform() !== 'ios') return;
@@ -285,5 +292,5 @@ const Sync = (() => {
   }
   function forgetDevice() { ['seen', 'pushed', 'account', 'email', 'on', 'at', 'device', 'wiped', 'wiper', 'cleaned', 'tidied'].forEach(k => ls.set(k, null)); token = null; st.state = 'off'; st.at = null; return secret.set(null) }
 
-  return { start, run, soon, refresh, html, paint, signIn: () => ({ ios: nativeSignIn, android: androidSignIn, web: webSignIn })[platform()]?.(), signOut, wipeEverywhere, forgetDevice, on: () => !!ls.get('on') && !!clientId(), ready: () => !!clientId(), ok: () => st.state === 'ok', native: cap, _merge: merge, web: Web, email: () => ls.get('email') || '', busy: () => !!busy };
+  return { start, run, soon, refresh, html, paint, signIn: () => ({ ios: nativeSignIn, android: androidSignIn, web: webSignIn })[platform()]?.(), signOut, wipeEverywhere, forgetDevice, on: () => !!ls.get('on') && !!clientId(), ready: () => !!clientId(), ok: () => st.state === 'ok', native: cap, _merge: merge, web: Web, webReturn, email: () => ls.get('email') || '', busy: () => !!busy };
 })();
